@@ -1,4 +1,14 @@
 {
-  "playstation_direct": "OUT_OF_STOCK",
-  "PlayStation Direct|PS5 Pro 2TB": "OUT_OF_STOCK"
+  "playstation_direct": {
+    "status": "OUT_OF_STOCK"
+  },
+  "PlayStation Direct|PS5 Pro 2TB": {
+    "status": "OUT_OF_STOCK"
+  },
+  "EE|PS5 Pro 2TB": {
+    "status": "OUT_OF_STOCK",
+    "price": "£ 19.99",
+    "url": "https://ee.co.uk/products/ps5-pro-console-b-chassis?capacity=2TB&color=color-code-F4F4F2",
+    "checked_at": "2026-12-08 16:06:43 UTC"
+  }
 }
