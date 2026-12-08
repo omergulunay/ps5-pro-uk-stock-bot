@@ -161,9 +161,11 @@ class PageParser(HTMLParser):
         self.json_ld = []
         self.in_script = False
         self.script_type = ""
+        self.current_script = []
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
+
         if tag.lower() == "script":
             self.in_script = True
             self.script_type = attrs.get("type", "").lower()
@@ -173,8 +175,10 @@ class PageParser(HTMLParser):
         if tag.lower() == "script" and self.in_script:
             if "ld+json" in self.script_type:
                 self.json_ld.append("".join(self.current_script))
+
             self.in_script = False
             self.script_type = ""
+            self.current_script = []
 
     def handle_data(self, data):
         if self.in_script:
@@ -184,8 +188,29 @@ class PageParser(HTMLParser):
 
 
 def load_state():
+    """Read old and new state.json formats safely."""
     try:
-        return json.loads(STATE_FILE.read_text(encoding="utf-8"))
+        data = json.loads(
+            STATE_FILE.read_text(encoding="utf-8")
+        )
+
+        if not isinstance(data, dict):
+            return {}
+
+        fixed = {}
+
+        for key, value in data.items():
+            if isinstance(value, dict):
+                fixed[key] = value
+
+            elif isinstance(value, str):
+                fixed[key] = {"status": value}
+
+            else:
+                fixed[key] = {"status": "UNKNOWN"}
+
+        return fixed
+
     except Exception:
         return {}
 
@@ -203,9 +228,10 @@ def send_telegram(message):
 
     if not token or not chat_id:
         print("Telegram secrets are missing.")
-        return
+        return False
 
     url = f"https://api.telegram.org/bot{token}/sendMessage"
+
     payload = json.dumps({
         "chat_id": chat_id,
         "text": message,
@@ -221,9 +247,18 @@ def send_telegram(message):
 
     try:
         with urllib.request.urlopen(request, timeout=20) as response:
-            print("Telegram notification sent:", response.status)
+            result = json.loads(response.read().decode("utf-8"))
+
+            if result.get("ok"):
+                print("Telegram notification sent.")
+                return True
+
+            print("Telegram rejected the message.")
+            return False
+
     except Exception as error:
         print("Telegram error:", error)
+        return False
 
 
 def fetch_page(product):
@@ -249,7 +284,9 @@ def fetch_page(product):
             final_host == expected_host
             or final_host.endswith("." + expected_host)
         ):
-            raise ValueError("Redirected away from the retailer's own website")
+            raise ValueError(
+                "Redirected away from the retailer's own website"
+            )
 
         raw = response.read()
         encoding = response.headers.get_content_charset() or "utf-8"
@@ -271,6 +308,7 @@ def find_product_context(text):
     ]
 
     contexts = []
+
     for pattern in patterns:
         for match in re.finditer(pattern, text, re.I):
             start = max(0, match.start() - 700)
@@ -280,14 +318,37 @@ def find_product_context(text):
     return " ".join(contexts)
 
 
-def get_json_availability(json_blocks):
+def get_product_json_availability(json_blocks):
+    """Only use availability attached to a matching PS5 Pro Product."""
     found = []
 
     def walk(obj):
         if isinstance(obj, dict):
-            availability = obj.get("availability")
-            if availability:
-                found.append(str(availability).lower())
+            types = obj.get("@type", [])
+            if isinstance(types, str):
+                types = [types]
+
+            name = str(obj.get("name", "")).lower()
+            is_product = any(
+                str(item).lower() == "product"
+                for item in types
+            )
+            is_ps5_pro = (
+                "ps5 pro" in name
+                or "playstation 5 pro" in name
+            )
+
+            if is_product and is_ps5_pro:
+                offers = obj.get("offers", [])
+
+                if isinstance(offers, dict):
+                    offers = [offers]
+
+                for offer in offers if isinstance(offers, list) else []:
+                    if isinstance(offer, dict):
+                        availability = offer.get("availability", "")
+                        if availability:
+                            found.append(str(availability).lower())
 
             for value in obj.values():
                 walk(value)
@@ -302,12 +363,14 @@ def get_json_availability(json_blocks):
         except Exception:
             continue
 
-    if any("outofstock" in value or "soldout" in value for value in found):
+    if any(
+        "outofstock" in value or "soldout" in value
+        for value in found
+    ):
         return "OUT_OF_STOCK"
 
     if any(
-        "instock" in value
-        or "limitedavailability" in value
+        "instock" in value or "limitedavailability" in value
         for value in found
     ):
         return "IN_STOCK"
@@ -316,25 +379,23 @@ def get_json_availability(json_blocks):
 
 
 def check_seller(text, product):
-    host = product["host"]
-
     if any(word in text for word in MARKETPLACE_WORDS):
-        return False, "Marketplace/third-party seller wording detected"
+        return False, "Third-party/marketplace wording detected"
 
-    # The page must remain on the retailer's own domain.
-    if host not in product["url"].lower():
-        return False, "Retailer domain could not be verified"
-
-    return True, "Retailer's own website; no marketplace warning detected"
+    return True, (
+        "Retailer website; no third-party wording detected. "
+        "Seller identity is not independently confirmed."
+    )
 
 
 def check_product(product):
-    print(f"\nChecking: {product['store']} - {product['name']}")
+    print(
+        f"\nChecking: {product['store']} - {product['name']}"
+    )
 
     try:
         text, json_blocks = fetch_page(product)
 
-        # Do not classify pages that do not appear to contain the product.
         context = find_product_context(text)
 
         if not context:
@@ -347,15 +408,19 @@ def check_product(product):
             print("Result: UNKNOWN -", seller_note)
             return "UNKNOWN", seller_note, ""
 
-        # Prefer structured product availability when available.
-        structured_status = get_json_availability(json_blocks)
+        structured_status = get_product_json_availability(
+            json_blocks
+        )
 
         if structured_status != "UNKNOWN":
             status = structured_status
         else:
-            # Search only around the PS5 Pro product text.
-            out_found = any(word in context for word in OUT_WORDS)
-            in_found = any(word in context for word in IN_WORDS)
+            out_found = any(
+                word in context for word in OUT_WORDS
+            )
+            in_found = any(
+                word in context for word in IN_WORDS
+            )
 
             if out_found:
                 status = "OUT_OF_STOCK"
@@ -364,8 +429,16 @@ def check_product(product):
             else:
                 status = "UNKNOWN"
 
-        price_match = re.search(r"£\s?[\d,]+(?:\.\d{2})?", context)
-        price = price_match.group(0) if price_match else "Price not detected"
+        price_match = re.search(
+            r"£\s?[\d,]+(?:\.\d{2})?",
+            context
+        )
+
+        price = (
+            price_match.group(0)
+            if price_match
+            else "Price not detected"
+        )
 
         print("Seller check:", seller_note)
         print("Result:", status)
@@ -389,7 +462,14 @@ def main():
 
     for product in PRODUCTS:
         key = product["store"] + "|" + product["name"]
-        old_status = state.get(key, {}).get("status", "UNKNOWN")
+
+        old_record = state.get(key, {})
+        if isinstance(old_record, str):
+            old_status = old_record
+        elif isinstance(old_record, dict):
+            old_status = old_record.get("status", "UNKNOWN")
+        else:
+            old_status = "UNKNOWN"
 
         status, seller_note, price = check_product(product)
 
@@ -404,25 +484,48 @@ def main():
                     f"Store: {product['store']}\n"
                     f"Product: {product['name']}\n"
                     f"Price: {price}\n"
-                    f"Seller check: {seller_note}\n"
+                    f"Seller: {seller_note}\n"
                     "Stock: IN STOCK\n\n"
                     f"Direct link: {product['url']}"
                 )
-                send_telegram(message)
-                print("New stock detected. Alert sent.")
+
+                sent = send_telegram(message)
+
+                if sent:
+                    state[key] = {
+                        "status": "IN_STOCK",
+                        "price": price,
+                        "url": product["url"],
+                        "checked_at": time.strftime(
+                            "%Y-%m-%d %H:%M:%S UTC",
+                            time.gmtime()
+                        )
+                    }
             else:
                 print("Still in stock. No repeated alert.")
 
-        elif status == "OUT_OF_STOCK":
-            if old_status == "IN_STOCK":
-                print("Product is now out of stock. Restock alert can trigger next time.")
+                state[key] = {
+                    "status": "IN_STOCK",
+                    "price": price,
+                    "url": product["url"],
+                    "checked_at": time.strftime(
+                        "%Y-%m-%d %H:%M:%S UTC",
+                        time.gmtime()
+                    )
+                }
 
-        state[key] = {
-            "status": status,
-            "price": price,
-            "url": product["url"],
-            "checked_at": time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime())
-        }
+        elif status == "OUT_OF_STOCK":
+            print("Product is out of stock.")
+
+            state[key] = {
+                "status": "OUT_OF_STOCK",
+                "price": price,
+                "url": product["url"],
+                "checked_at": time.strftime(
+                    "%Y-%m-%d %H:%M:%S UTC",
+                    time.gmtime()
+                )
+            }
 
         time.sleep(1)
 
