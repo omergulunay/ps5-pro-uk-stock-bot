@@ -1,536 +1,324 @@
 
-import json
 import os
 import re
+import json
 import time
+import html
 import urllib.request
 import urllib.error
-from html import unescape
 from html.parser import HTMLParser
-from pathlib import Path
 from urllib.parse import urlparse
 
-STATE_FILE = Path("state.json")
+# PS5 Pro UK - toplu erişim testi
+# Amazon ve eBay özellikle dahil edilmemiştir.
 
 PRODUCTS = [
     {
-        "store": "PlayStation Direct",
-        "name": "PS5 Pro 2TB",
+        "name": "PlayStation Direct",
         "url": "https://direct.playstation.com/en-gb/buy-consoles/playstation5-pro-console-2-tb",
-        "host": "direct.playstation.com",
     },
     {
-        "store": "Currys",
-        "name": "PS5 Pro 2TB",
-        "url": "https://www.currys.co.uk/gaming/consoles/consoles/sony/ps5-pro",
-        "host": "currys.co.uk",
-    },
-    {
-        "store": "Smyths Toys",
-        "name": "PS5 Pro 2TB",
-        "url": "https://www.smythstoys.com/uk/en-gb/gaming-and-tech/playstation-5/playstation-5-consoles/playstation-5-pro-console-2tb-digital-edition-slim/p/244166",
-        "host": "smythstoys.com",
-    },
-    {
-        "store": "EE",
-        "name": "PS5 Pro 2TB",
-        "url": "https://ee.co.uk/products/ps5-pro-console-b-chassis?capacity=2TB&color=color-code-F4F4F2",
-        "host": "ee.co.uk",
-    },
-    {
-        "store": "Argos",
-        "name": "PS5 Pro 2TB",
+        "name": "Argos",
         "url": "https://www.argos.co.uk/product/7797426",
-        "host": "argos.co.uk",
     },
     {
-        "store": "Very",
-        "name": "PS5 Pro 2TB",
-        "url": "https://www.very.co.uk/playstation-playstationreg5-pro-console-2tb/1601230869.prd",
-        "host": "very.co.uk",
+        "name": "Currys",
+        "url": "https://www.currys.co.uk/products/sony-playstation-5-pro-10272138.html",
     },
     {
-        "store": "Very",
-        "name": "PS5 Pro Saros Bundle",
-        "url": "https://www.very.co.uk/playstation-playstationreg5-pro-console-2tb-with-sarostrade-amp-disc-drive/1601288158.prd",
-        "host": "very.co.uk",
+        "name": "Smyths Toys",
+        "url": "https://www.smythstoys.com/uk/en-gb/gaming-and-tech/playstation-5/playstation-5-consoles/playstation-5-pro-console-2tb-digital-edition-slim/p/244166",
     },
     {
-        "store": "Very",
-        "name": "PS5 Pro Battlefield Bundle",
-        "url": "https://www.very.co.uk/playstation-playstationreg5-pro-console-2tb-with-battlefield-6-amp-disc-drive/1601238400.prd",
-        "host": "very.co.uk",
-    },
-    {
-        "store": "John Lewis",
-        "name": "PS5 Pro 2TB",
+        "name": "John Lewis",
         "url": "https://www.johnlewis.com/playstation-5-pro-console-with-dualsense-controller/p114409149",
-        "host": "johnlewis.com",
     },
     {
-        "store": "Harvey Norman",
-        "name": "PS5 Pro 2TB",
-        "url": "https://www.harveynorman.co.uk/products/sony-playstation-5-pro-console",
-        "host": "harveynorman.co.uk",
+        "name": "Very",
+        "url": "https://www.very.co.uk/playstation-playstationreg5-pro-console-2tb/1601230869.prd",
     },
     {
-        "store": "The Entertainer",
-        "name": "PS5 Pro 2TB",
-        "url": "https://www.thetoyshop.com/brands/sony-playstation/ps5?page=2",
-        "host": "thetoyshop.com",
+        "name": "EE",
+        "url": "https://ee.co.uk/products/ps5-pro-console-b-chassis?capacity=2TB&color=color-code-F4F4F2",
     },
     {
-        "store": "HMV",
-        "name": "PS5 Pro",
-        "url": "https://hmv.com/store/gaming/playstation-consoles",
-        "host": "hmv.com",
+        "name": "AO",
+        "url": "https://ao.com/product/p5hehwsny02440-playstation-playstation5-pro-game-console-white-109447-291.aspx",
     },
     {
-        "store": "ShopTo",
-        "name": "PS5 Pro 2TB",
-        "url": "https://www.shopto.net/en/ps5hw93-playstation5-pro-console-p1182475/",
-        "host": "shopto.net",
-    },
-    {
-        "store": "AO",
-        "name": "PS5 Pro 2TB",
-        "url": "https://ao.com/l/consoles-18067-priced_more_than_500-playstation_5_pro/1-20-23-219/107-290-291/",
-        "host": "ao.com",
-    },
-    {
-        "store": "Costco UK",
-        "name": "PS5 Pro 2TB",
+        "name": "Costco UK",
         "url": "https://www.costco.co.uk/TVs-Electronics-Security/Gaming-PCs-Consoles/Playstation-5-Pro-Console-2TB-in-White/p/537947",
-        "host": "costco.co.uk",
     },
     {
-        "store": "O2",
-        "name": "PS5 Pro Bundle",
-        "url": "https://www.o2.co.uk/shop/playstation/ps5-pro-console-with-gtavi-and-dualsense-edge-wireless-controller?saleTypes=device-only",
-        "host": "o2.co.uk",
+        "name": "Harvey Norman",
+        "url": "https://www.harveynorman.co.uk/products/sony-playstation-5-pro-console",
     },
     {
-        "store": "Scan",
-        "name": "PS5 Pro 2TB",
-        "url": "https://www.scan.co.uk/products/sony-playstation-ps5-pro-slim-gaming-console-high-speed-2tb-ssd-ray-tracing-hdr-dualsense-controller",
-        "host": "scan.co.uk",
+        "name": "ShopTo",
+        "url": "https://www.shopto.net/en/ps5hw93-playstation5-pro-console-p1182475/",
     },
     {
-        "store": "Overclockers UK",
-        "name": "PS5 Pro 2TB",
-        "url": "https://www.overclockers.co.uk/sony-playstation-5-pro-console-2tb-ps5-pro-gam-sony-09196.html",
-        "host": "overclockers.co.uk",
+        "name": "Overclockers UK",
+        "url": "https://www.overclockers.co.uk/sony-playstation-5-pro-console-2tb-ps5-pro/GAM-SON-09196.html",
+    },
+    {
+        "name": "The Game Collection",
+        "url": "https://www.thegamecollection.net/products/playstation-r-5-pro-console-2-tb-ea-sports-fc-26-bundle-ps5",
+    },
+    {
+        "name": "Littlewoods",
+        "url": "https://www.littlewoods.com/playstation-playstationreg5-pro-console-2tb/1601230869.prd",
+    },
+    {
+        "name": "Scan",
+        "url": "https://www.scan.co.uk/shop/gaming-and-sims/gaming-consoles/playstation-ps5-consoles",
+    },
+    {
+        "name": "The Entertainer",
+        "url": "https://www.thetoyshop.com/brands/sony-playstation/ps5?page=2",
     },
 ]
 
-OUT_WORDS = [
-    "out of stock",
-    "currently unavailable",
-    "currently out of stock",
-    "sold out",
-    "notify me when available",
-    "no longer available",
-    "not available for purchase",
-    "unavailable for delivery",
-]
+HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/131.0.0.0 Safari/537.36"
+    ),
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "en-GB,en;q=0.9",
+    "Connection": "close",
+}
 
-IN_WORDS = [
-    "add to basket",
-    "add to bag",
-    "add to trolley",
-    "buy now",
-    "in stock",
-    "available to order",
-    "available for delivery",
-]
-
-MARKETPLACE_WORDS = [
-    "marketplace seller",
-    "sold by a marketplace seller",
-    "sold by third party",
-    "third-party seller",
-    "fulfilled by a third party",
-    "sold and shipped by a partner",
-]
-
-
-class PageParser(HTMLParser):
+class TitleParser(HTMLParser):
     def __init__(self):
         super().__init__()
-        self.text_parts = []
-        self.json_ld = []
-        self.in_script = False
-        self.script_type = ""
-        self.current_script = []
+        self.in_title = False
+        self.title = []
 
     def handle_starttag(self, tag, attrs):
-        attrs = dict(attrs)
-
-        if tag.lower() == "script":
-            self.in_script = True
-            self.script_type = attrs.get("type", "").lower()
-            self.current_script = []
+        if tag.lower() == "title":
+            self.in_title = True
 
     def handle_endtag(self, tag):
-        if tag.lower() == "script" and self.in_script:
-            if "ld+json" in self.script_type:
-                self.json_ld.append("".join(self.current_script))
-
-            self.in_script = False
-            self.script_type = ""
-            self.current_script = []
+        if tag.lower() == "title":
+            self.in_title = False
 
     def handle_data(self, data):
-        if self.in_script:
-            self.current_script.append(data)
-        else:
-            self.text_parts.append(data)
+        if self.in_title:
+            self.title.append(data)
 
 
-def load_state():
-    """Read old and new state.json formats safely."""
-    try:
-        data = json.loads(
-            STATE_FILE.read_text(encoding="utf-8")
-        )
-
-        if not isinstance(data, dict):
-            return {}
-
-        fixed = {}
-
-        for key, value in data.items():
-            if isinstance(value, dict):
-                fixed[key] = value
-
-            elif isinstance(value, str):
-                fixed[key] = {"status": value}
-
-            else:
-                fixed[key] = {"status": "UNKNOWN"}
-
-        return fixed
-
-    except Exception:
-        return {}
-
-
-def save_state(state):
-    STATE_FILE.write_text(
-        json.dumps(state, indent=2, ensure_ascii=False),
-        encoding="utf-8"
-    )
-
-
-def send_telegram(message):
-    token = os.environ.get("TELEGRAM_BOT_TOKEN")
-    chat_id = os.environ.get("TELEGRAM_CHAT_ID")
+def telegram_send(message):
+    token = os.getenv("TELEGRAM_BOT_TOKEN")
+    chat_id = os.getenv("TELEGRAM_CHAT_ID")
 
     if not token or not chat_id:
-        print("Telegram secrets are missing.")
-        return False
+        print("Telegram secrets bulunamadı; rapor yalnızca loga yazıldı.")
+        return
 
     url = f"https://api.telegram.org/bot{token}/sendMessage"
-
-    payload = json.dumps({
+    payload = {
         "chat_id": chat_id,
         "text": message,
-        "disable_web_page_preview": False
-    }).encode("utf-8")
+        "disable_web_page_preview": True,
+    }
 
+    data = json.dumps(payload).encode("utf-8")
     request = urllib.request.Request(
         url,
-        data=payload,
+        data=data,
         headers={"Content-Type": "application/json"},
-        method="POST"
+        method="POST",
     )
 
     try:
-        with urllib.request.urlopen(request, timeout=20) as response:
-            result = json.loads(response.read().decode("utf-8"))
-
-            if result.get("ok"):
-                print("Telegram notification sent.")
-                return True
-
-            print("Telegram rejected the message.")
-            return False
-
+        with urllib.request.urlopen(request, timeout=15) as response:
+            print("Telegram raporu gönderildi:", response.status)
     except Exception as error:
-        print("Telegram error:", error)
-        return False
+        print("Telegram gönderim hatası:", error)
 
 
-def fetch_page(product):
-    request = urllib.request.Request(
-        product["url"],
-        headers={
-            "User-Agent": (
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                "AppleWebKit/537.36 (KHTML, like Gecko) "
-                "Chrome/131.0.0.0 Safari/537.36"
-            ),
-            "Accept": "text/html,application/xhtml+xml",
-            "Accept-Language": "en-GB,en;q=0.9",
-            "Cache-Control": "no-cache",
-        }
-    )
+def check_page(product):
+    name = product["name"]
+    url = product["url"]
 
-    with urllib.request.urlopen(request, timeout=25) as response:
-        final_host = urlparse(response.geturl()).netloc.lower()
-        expected_host = product["host"].lower()
-
-        if not (
-            final_host == expected_host
-            or final_host.endswith("." + expected_host)
-        ):
-            raise ValueError(
-                "Redirected away from the retailer's own website"
-            )
-
-        raw = response.read()
-        encoding = response.headers.get_content_charset() or "utf-8"
-        html = raw.decode(encoding, errors="replace")
-
-    parser = PageParser()
-    parser.feed(html)
-
-    visible_text = unescape(" ".join(parser.text_parts))
-    visible_text = re.sub(r"\s+", " ", visible_text).lower()
-
-    return visible_text, parser.json_ld
-
-
-def find_product_context(text):
-    patterns = [
-        r"playstation.{0,15}5.{0,10}pro",
-        r"ps5.{0,10}pro",
-    ]
-
-    contexts = []
-
-    for pattern in patterns:
-        for match in re.finditer(pattern, text, re.I):
-            start = max(0, match.start() - 700)
-            end = min(len(text), match.end() + 1000)
-            contexts.append(text[start:end])
-
-    return " ".join(contexts)
-
-
-def get_product_json_availability(json_blocks):
-    """Only use availability attached to a matching PS5 Pro Product."""
-    found = []
-
-    def walk(obj):
-        if isinstance(obj, dict):
-            types = obj.get("@type", [])
-            if isinstance(types, str):
-                types = [types]
-
-            name = str(obj.get("name", "")).lower()
-            is_product = any(
-                str(item).lower() == "product"
-                for item in types
-            )
-            is_ps5_pro = (
-                "ps5 pro" in name
-                or "playstation 5 pro" in name
-            )
-
-            if is_product and is_ps5_pro:
-                offers = obj.get("offers", [])
-
-                if isinstance(offers, dict):
-                    offers = [offers]
-
-                for offer in offers if isinstance(offers, list) else []:
-                    if isinstance(offer, dict):
-                        availability = offer.get("availability", "")
-                        if availability:
-                            found.append(str(availability).lower())
-
-            for value in obj.values():
-                walk(value)
-
-        elif isinstance(obj, list):
-            for value in obj:
-                walk(value)
-
-    for block in json_blocks:
-        try:
-            walk(json.loads(block))
-        except Exception:
-            continue
-
-    if any(
-        "outofstock" in value or "soldout" in value
-        for value in found
-    ):
-        return "OUT_OF_STOCK"
-
-    if any(
-        "instock" in value or "limitedavailability" in value
-        for value in found
-    ):
-        return "IN_STOCK"
-
-    return "UNKNOWN"
-
-
-def check_seller(text, product):
-    if any(word in text for word in MARKETPLACE_WORDS):
-        return False, "Third-party/marketplace wording detected"
-
-    return True, (
-        "Retailer website; no third-party wording detected. "
-        "Seller identity is not independently confirmed."
-    )
-
-
-def check_product(product):
-    print(
-        f"\nChecking: {product['store']} - {product['name']}"
-    )
+    request = urllib.request.Request(url, headers=HEADERS)
 
     try:
-        text, json_blocks = fetch_page(product)
-
-        context = find_product_context(text)
-
-        if not context:
-            print("Result: UNKNOWN - product not found on page")
-            return "UNKNOWN", "Seller not verified", ""
-
-        seller_ok, seller_note = check_seller(text, product)
-
-        if not seller_ok:
-            print("Result: UNKNOWN -", seller_note)
-            return "UNKNOWN", seller_note, ""
-
-        structured_status = get_product_json_availability(
-            json_blocks
-        )
-
-        if structured_status != "UNKNOWN":
-            status = structured_status
-        else:
-            out_found = any(
-                word in context for word in OUT_WORDS
+        with urllib.request.urlopen(request, timeout=15) as response:
+            status_code = response.status
+            final_url = response.geturl()
+            page = response.read(3_000_000).decode(
+                "utf-8", errors="ignore"
             )
-            in_found = any(
-                word in context for word in IN_WORDS
-            )
-
-            if out_found:
-                status = "OUT_OF_STOCK"
-            elif in_found:
-                status = "IN_STOCK"
-            else:
-                status = "UNKNOWN"
-
-        price_match = re.search(
-            r"£\s?[\d,]+(?:\.\d{2})?",
-            context
-        )
-
-        price = (
-            price_match.group(0)
-            if price_match
-            else "Price not detected"
-        )
-
-        print("Seller check:", seller_note)
-        print("Result:", status)
-        print("Price:", price)
-
-        return status, seller_note, price
 
     except urllib.error.HTTPError as error:
-        print(f"Page error: HTTP {error.code}")
-        return "UNKNOWN", f"HTTP {error.code}", ""
+        code = error.code
+
+        if code == 403:
+            return {
+                "name": name,
+                "result": "BLOCKED_403",
+                "detail": "Mağaza erişimi engelledi",
+                "url": url,
+            }
+
+        if code == 404:
+            return {
+                "name": name,
+                "result": "BROKEN_404",
+                "detail": "Sayfa bulunamadı",
+                "url": url,
+            }
+
+        if code == 429:
+            return {
+                "name": name,
+                "result": "RATE_LIMIT",
+                "detail": "İstek sınırına takıldı",
+                "url": url,
+            }
+
+        return {
+            "name": name,
+            "result": f"HTTP_{code}",
+            "detail": str(error),
+            "url": url,
+        }
 
     except Exception as error:
-        print("Page error:", str(error)[:250])
-        return "UNKNOWN", str(error)[:150], ""
+        return {
+            "name": name,
+            "result": "CONNECTION_ERROR",
+            "detail": str(error)[:120],
+            "url": url,
+        }
+
+    parser = TitleParser()
+    parser.feed(page)
+    title = html.unescape(" ".join(parser.title)).strip()
+
+    text = html.unescape(page)
+    text = re.sub(r"<script\b[^>]*>.*?</script>", " ", text,
+                  flags=re.I | re.S)
+    text = re.sub(r"<style\b[^>]*>.*?</style>", " ", text,
+                  flags=re.I | re.S)
+    text = re.sub(r"<[^>]+>", " ", text)
+    text = re.sub(r"\s+", " ", text).lower()
+
+    if "verify you are human" in text or "access denied" in text:
+        result = "BOT_CHALLENGE"
+        detail = "Güvenlik kontrolü gösterildi"
+
+    elif "captcha" in text or "unusual traffic" in text:
+        result = "BOT_CHALLENGE"
+        detail = "CAPTCHA veya güvenlik engeli"
+
+    elif "ps5 pro" not in text and "playstation 5 pro" not in text:
+        result = "PRODUCT_NOT_FOUND"
+        detail = "Sayfa açıldı ama PS5 Pro bulunamadı"
+
+    else:
+        prices = re.findall(r"£\s?[\d,]+(?:\.\d{2})?", text)
+        price = prices[0] if prices else "Fiyat bulunamadı"
+
+        out_words = [
+            "out of stock",
+            "sold out",
+            "currently unavailable",
+            "not available for purchase",
+            "notify me when available",
+            "notify me when in stock",
+        ]
+
+        in_words = [
+            "add to basket",
+            "add to trolley",
+            "available now",
+            "in stock",
+        ]
+
+        if any(word in text for word in out_words):
+            result = "PAGE_OK_OUT_OF_STOCK"
+            detail = f"Ürün bulundu; görünen fiyat: {price}"
+
+        elif any(word in text for word in in_words):
+            result = "PAGE_OK_POSSIBLE_IN_STOCK"
+            detail = f"Ürün bulundu; stok işareti var; fiyat: {price}"
+
+        else:
+            result = "PAGE_OK_STATUS_UNKNOWN"
+            detail = f"Ürün bulundu; stok net değil; fiyat: {price}"
+
+    return {
+        "name": name,
+        "result": result,
+        "detail": detail,
+        "title": title[:100],
+        "url": final_url,
+    }
 
 
 def main():
-    state = load_state()
+    print("=" * 55)
+    print("PS5 PRO UK - 16 MAGAZA TOPLU TEST")
+    print("=" * 55)
 
-    print("Total product pages:", len(PRODUCTS))
+    # Workflow'un state.json adımı bozulmasın.
+    if not os.path.exists("state.json"):
+        with open("state.json", "w", encoding="utf-8") as file:
+            json.dump({}, file)
 
-    for product in PRODUCTS:
-        key = product["store"] + "|" + product["name"]
+    results = []
 
-        old_record = state.get(key, {})
-        if isinstance(old_record, str):
-            old_status = old_record
-        elif isinstance(old_record, dict):
-            old_status = old_record.get("status", "UNKNOWN")
-        else:
-            old_status = "UNKNOWN"
+    for index, product in enumerate(PRODUCTS, start=1):
+        print()
+        print(f"[{index}/{len(PRODUCTS)}] {product['name']}")
+        result = check_page(product)
+        results.append(result)
 
-        status, seller_note, price = check_product(product)
-
-        if status == "UNKNOWN":
-            print("Could not verify stock. No alert.")
-            continue
-
-        if status == "IN_STOCK":
-            if old_status != "IN_STOCK":
-                message = (
-                    "🎮 PS5 PRO STOCK ALERT\n\n"
-                    f"Store: {product['store']}\n"
-                    f"Product: {product['name']}\n"
-                    f"Price: {price}\n"
-                    f"Seller: {seller_note}\n"
-                    "Stock: IN STOCK\n\n"
-                    f"Direct link: {product['url']}"
-                )
-
-                sent = send_telegram(message)
-
-                if sent:
-                    state[key] = {
-                        "status": "IN_STOCK",
-                        "price": price,
-                        "url": product["url"],
-                        "checked_at": time.strftime(
-                            "%Y-%m-%d %H:%M:%S UTC",
-                            time.gmtime()
-                        )
-                    }
-            else:
-                print("Still in stock. No repeated alert.")
-
-                state[key] = {
-                    "status": "IN_STOCK",
-                    "price": price,
-                    "url": product["url"],
-                    "checked_at": time.strftime(
-                        "%Y-%m-%d %H:%M:%S UTC",
-                        time.gmtime()
-                    )
-                }
-
-        elif status == "OUT_OF_STOCK":
-            print("Product is out of stock.")
-
-            state[key] = {
-                "status": "OUT_OF_STOCK",
-                "price": price,
-                "url": product["url"],
-                "checked_at": time.strftime(
-                    "%Y-%m-%d %H:%M:%S UTC",
-                    time.gmtime()
-                )
-            }
+        print("Sonuç:", result["result"])
+        print("Detay:", result["detail"])
+        if result.get("title"):
+            print("Başlık:", result["title"])
+        print("Adres:", result["url"])
 
         time.sleep(1)
 
-    save_state(state)
-    print("\nAll checks completed.")
+    counts = {}
+    for result in results:
+        key = result["result"]
+        counts[key] = counts.get(key, 0) + 1
+
+    print()
+    print("=" * 55)
+    print("TOPLU TEST SONUCU")
+    print("=" * 55)
+
+    for key, count in sorted(counts.items()):
+        print(f"{key}: {count}")
+
+    report = [
+        "🎮 PS5 PRO UK - TOPLU TEST",
+        f"Kontrol edilen mağaza: {len(results)}",
+        "",
+    ]
+
+    for result in results:
+        report.append(
+            f"{result['name']}: {result['result']}\n"
+            f"{result['detail']}\n"
+            f"{result['url']}"
+        )
+
+    report.append("")
+    report.append("Bu bir erişim testidir; henüz stok bildirimi değildir.")
+
+    telegram_send("\n\n".join(report))
+
+    print()
+    print("TÜM TESTLER TAMAMLANDI.")
 
 
 if __name__ == "__main__":
